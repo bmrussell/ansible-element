@@ -54,7 +54,7 @@
     
     - name: Add Docker repository
       apt_repository:
-        repo: deb https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable
+        repo: deb https://download.docker.com/linux/ubuntu {{ ansible_facts["distribution_release"] }} stable
         state: present
       become: yes
     
@@ -77,7 +77,7 @@
     
     - name: Add user to docker group
       user:
-        name: "{{ ansible_user_id }}"
+        name: "{{ ansible_facts['user_id'] }}"
         groups: docker
         append: yes
       become: yes
@@ -90,7 +90,27 @@
       become: yes
       when: not ansible_check_mode
     
+    - name: Install Helm
+      shell: |
+        curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      args:
+        creates: /usr/local/bin/helm
+      become: yes
     
+    - name: Install K3s
+      shell: |
+        curl -sfL https://get.k3s.io | sh -
+      args:
+        creates: /usr/local/bin/k3s
+      become: yes
+      when: not ansible_check_mode
+    
+    - name: Create .kube directory
+      file:
+        path: ~/.kube
+        state: directory
+        mode: '0700'
+        
     - name: Configure fail2ban for SSH
       copy:
         content: |
@@ -319,65 +339,74 @@
       become: yes
       when: not ansible_check_mode
 
+
+    - name: Copy K3s kubeconfig to ~/.kube/config
+      ansible.builtin.copy:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: ~/.kube/config
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_id'] }}"
+        mode: '0600'
+        remote_src: yes
+      become: yes
+    
+    - name: Create Kubernetes namespace ess
+      shell: |
+        export KUBECONFIG=~/.kube/config
+        kubectl create namespace ess --dry-run=client -o yaml | kubectl apply -f -
+      become: yes
+      when: not ansible_check_mode
+    
+    - name: Create ess-config-values directory
+      file:
+        path: ~/ess-config-values
+        state: directory
+        mode: '0755'
+
+
     # Update element configuration with DynDNS hostname    
     - name: Copy template config
       ansible.builtin.copy:
         src: template-hostnames.yml
-        dest: hostnames.yml
+        dest: ~/ess-config-values/hostnames.yml
         remote_src: yes
       check_mode: no
     
     - name: Update Template admin
       ansible.builtin.lineinfile:
-        path: template-hostnames.yml
-        regexp: '^host: admin.your.tld'
-        line: 'host: admin.{{ dyndns_hostname }}'
+        path: ~/ess-config-values/hostnames.yml
+        regexp: '^    host: admin.your.tld'
+        line: '    host: admin.{{ dyndns_hostname }}'
 
     - name: Update Template chat
       ansible.builtin.lineinfile:
-        path: template-hostnames.yml
-        regexp: '^host: chat.your.tld'
-        line: 'host: chat.{{ dyndns_hostname }}'
+        path: ~/ess-config-values/hostnames.yml
+        regexp: '^    host: chat.your.tld'
+        line: '    host: chat.{{ dyndns_hostname }}'
 
     - name: Update Template account 
       ansible.builtin.lineinfile:
-        path: template-hostnames.yml
-        regexp: '^host: account.your.tld'
-        line: 'host: account.{{ dyndns_hostname }}'
+        path: ~/ess-config-values/hostnames.yml
+        regexp: '^    host: account.your.tld'
+        line: '    host: account.{{ dyndns_hostname }}'
     
     - name: Update Template mrtc
       ansible.builtin.lineinfile:
-        path: template-hostnames.yml
-        regexp: '^host: mrtc.your.tld'
-        line: 'host: mrtc.{{ dyndns_hostname }}'
+        path: ~/ess-config-values/hostnames.yml
+        regexp: '^    host: mrtc.your.tld'
+        line: '    host: mrtc.{{ dyndns_hostname }}'
 
     - name: Update Template matrix
       ansible.builtin.lineinfile:
-        path: template-hostnames.yml
-        regexp: '^host: matrix.your.tld'
-        line: 'host: matrix.{{ dyndns_hostname }}'
+        path: ~/ess-config-values/hostnames.yml
+        regexp: '^    host: matrix.your.tld'
+        line: '    host: matrix.{{ dyndns_hostname }}'
 
     - name: Update Template serverName
       ansible.builtin.lineinfile:
-        path: template-hostnames.yml
+        path: ~/ess-config-values/hostnames.yml
         regexp: '^serverName: your.tld'
-        line: 'serverName: {{ dyndns_hostname }}'
-
-    
-    - name: Install Docker Python SDK
-      ansible.builtin.pip:
-        name: docker
-        state: present
-      become: yes
-      check_mode: no
-    
-    - name: Install docker-compose Python library
-      ansible.builtin.pip:
-        name: docker-compose
-        state: present
-      become: yes
-      check_mode: no
-    
+        line: 'serverName: {{ dyndns_hostname }}'    
 
 
   handlers:

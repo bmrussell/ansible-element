@@ -19,4 +19,3 @@ serverName: your.tld
 synapse:
   ingress:
     host: matrix.your.tld
-
